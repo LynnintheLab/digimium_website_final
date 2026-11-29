@@ -12,7 +12,7 @@ Each alert starts with one icon and a bold heading. The account or order ID and 
 
 The customer’s Telegram draft and the private Orders topic show the saved Order ID searchable in Admin. New standard orders use the Myanmar date and a daily sequence, for example `DG - 2026NOV27 - 003`. Existing orders use their original short ID. The draft also shows a verified Telegram username and email linked to Google sign-in when available. Each purchased unit has its own line for regular-size orders, followed by the saved total.
 
-The private Orders and Running HUB Orders topics show the customer’s account name and saved Gmail or other email when available. For a linked Telegram account they show the verified Telegram ID and any available username. The private Orders topic also shows the checkout contact method and saved value for Google-linked buyers who supplied a Telegram username, Telegram phone number, or Viber phone number.
+The private Orders and Running HUB Orders topics show the customer’s account name and saved Gmail or other email when available. For a linked Telegram account they show the verified Telegram ID and any available username. The private Orders topic also shows the checkout contact method and saved value for guest and Google-linked buyers who supply a Telegram username, Telegram phone number, or Viber phone number.
 
 Enable Threaded mode and the topic sidebar for the dedicated bot in Telegram. Create the topics in the store owner's existing private chat and retain their IDs. Keep `callback_query_mode` set to `default` for the existing approval buttons. [Telegram bot settings](https://core.telegram.org/bots/api#setmysettings)
 

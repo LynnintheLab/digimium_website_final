@@ -4,11 +4,11 @@
 
 The private Running HUB Orders topic shows available buyer name, Gmail or other email, and verified Telegram username and numeric ID in new order, payment review, and payment approval messages. The private standard Orders topic uses the same customer fields, with the existing checkout contact when applicable.
 
-Buy on Telegram opens the seller chat with the saved draft from the signed-out cart, the embedded account form, or a product drawer. Buying directly from a product submits one selected plan and preserves the shopping cart. Signed-in customers use their account and complete the required contact step when necessary. Saved receipts are available from both empty and nonempty carts.
+Buy on Telegram opens the guest contact popup from the signed-out cart, the embedded account form, or a product drawer. Guests provide one Telegram or Viber contact before continuing to the seller chat with the saved draft. Buying directly from a product submits one selected plan and preserves the shopping cart. The separate Telegram sign-up button returns verified customers to the original cart or product for review. Saved receipts are available from both empty and nonempty carts.
 
 New standard orders get a public reference such as `DG - 2026NOV27 - 003`. The sequence starts at `001` each Myanmar calendar day and is shared across storefront and Admin-created standard orders. The saved reference appears in the customer draft, receipt, website history, Telegram history, and private Orders topic, and is searchable in Admin. Existing orders keep their short IDs.
 
-Standard checkout drafts include the verified Telegram username and Google sign-in email when available, purchase lines, and the saved total. The private Orders topic includes the saved checkout contact method and value when a Google-linked buyer provides one.
+Standard checkout drafts include the verified Telegram username and Google sign-in email when available, purchase lines, and the saved total. Admin and the protected Orders topic show the manually entered checkout contact for guest and Google-linked buyers.
 
 The private Digimium Admin Orders bot shows the account name, available email and verified Telegram username, Telegram display name for Telegram sign-ups, and registration time in the Account Registration topic. The Orders and Running HUB Orders topics show a labeled Order ID and the original order time. Running HUB receipt and approval messages use the same order reference and time. All timestamps use Myanmar time.
 
@@ -133,6 +133,8 @@ The catalog shows two product cards per row up to 700px and three above. Hosting
 The shared catalog starts with 54 products and 104 plans, including the 50 approved visible plans. The bilingual storefront, cart, Telegram checkout, mobile UI and existing brand assets are included. On Hostinger, MySQL persists admin changes and uploaded logo bytes. The earlier ChatGPT Sites target retains separate D1/R2 storage and ChatGPT authorization. Its live data is outside Git.
 
 ## Last thing done
+
+Reused the checkout contact popup for guests, with three contact options and separate Telegram account creation. The Node 24 production build, strict lint, typecheck, 105 unit tests, and disposable commerce and notification integrations passed. The integrations covered required contact, recovery of older receipts, and contact visibility in Admin and the protected Orders bot. Mocked WebKit and Chrome flows at 320 px verified the three guest entry points, invalid input, retry, draft handoff and return after Telegram sign-in.
 
 Added customer identity to the protected Admin Orders bot topics. The Node 24 build, strict lint, typecheck, 105 unit tests, and the disposable Running HUB and notification integrations passed. Fixtures verified Gmail-only, email-only, Telegram without a username, linked identity, approval and document receipt captions, and legacy routing.
 
@@ -333,6 +335,8 @@ Added the Node 24/Next.js standalone build, Hostinger database schema and storag
 Tested the Node 24 production server with disposable MariaDB, including concurrent saves, hidden plan/description filtering, image bytes, and data surviving an application restart. Verified sign-in, signed-out and forged-header denial, CSRF checks, sign-out and session invalidation, and a simulated HTTPS proxy with a Secure HttpOnly cookie. Unit tests, type checks, the separate Sites build, and local Sites catalog/logo integration suites passed. No real customer message was sent.
 
 ## Next steps
+
+- During the next real guest order, confirm the saved checkout contact appears in Admin and the private Orders topic.
 
 - Check the buyer details on the next real Running HUB order and its payment alerts during normal production use.
 

@@ -9,13 +9,13 @@ import {useTelegramLogin} from './account/use-telegram-login';
 
 type Props = {
   lang: 'my' | 'en';
-  customerId: string;
+  customerId: string | null;
   submitting: boolean;
   error: string;
   onEdit: () => void;
   onBack: () => void;
   onSubmit: (contact: CheckoutContact) => void;
-  onLinked: (customer: CommerceCustomer) => void;
+  onTelegramReady: (customer: CommerceCustomer) => void;
   onLinkBusyChange: (busy: boolean) => void;
 };
 
@@ -25,8 +25,9 @@ const methods = [
   {method: 'viber-phone', en: 'Viber phone number', my: 'Viber ဖုန်းနံပါတ်', example: '09 XXX XXX XXX', Icon: Phone},
 ] as const;
 
-export function CheckoutContactForm({lang, customerId, submitting, error, onEdit, onBack, onSubmit, onLinked, onLinkBusyChange}: Props) {
+export function CheckoutContactForm({lang, customerId, submitting, error, onEdit, onBack, onSubmit, onTelegramReady, onLinkBusyChange}: Props) {
   const t = (en: string, my: string) => lang === 'my' ? my : en;
+  const guest = customerId === null;
   const [method, setMethod] = useState<CheckoutContactMethod>('telegram-username');
   const [value, setValue] = useState('');
   const [invalid, setInvalid] = useState(false);
@@ -34,7 +35,9 @@ export function CheckoutContactForm({lang, customerId, submitting, error, onEdit
   const input = useRef<HTMLInputElement>(null);
   const link = useRef<HTMLButtonElement>(null);
   const wasLinking = useRef(false);
-  const telegram = useTelegramLogin('checkout', {onSuccess: onLinked, onBusyChange: onLinkBusyChange}, {purpose: 'link', autoResume: false, expectedCustomerId: customerId});
+  const telegram = useTelegramLogin('checkout', {onSuccess: onTelegramReady, onBusyChange: onLinkBusyChange}, {
+    purpose: guest ? 'login' : 'link', autoResume: false, expectedCustomerId: customerId ?? undefined,
+  });
   const selected = methods.find(option => option.method === method)!;
   const username = method === 'telegram-username';
 
@@ -48,11 +51,11 @@ export function CheckoutContactForm({lang, customerId, submitting, error, onEdit
     <header className="order-contact-header">
       <div>
         <h2 id="shop-order-title" ref={title} tabIndex={-1}>{telegram.active
-          ? t('Connect Telegram', 'Telegram ချိတ်ဆက်ရန်')
+          ? guest ? t('Continue with Telegram', 'Telegram ဖြင့် အကောင့်ဝင်ရန်') : t('Connect Telegram', 'Telegram ချိတ်ဆက်ရန်')
           : t('Contact for your order', 'အော်ဒါအတွက် ဆက်သွယ်ရန်')}</h2>
         {!telegram.active && <p>{t('Choose one contact method.', 'နည်းလမ်းတစ်ခု ရွေးပါ။')}</p>}
       </div>
-      <button type="button" className="order-contact-close" aria-label={t('Back to cart', 'ဈေးခြင်းသို့ ပြန်ရန်')} disabled={submitting || telegram.busy} onClick={onBack}><X size={18} aria-hidden/></button>
+      <button type="button" className="order-contact-close" aria-label={t('Go back', 'ပြန်သွားရန်')} disabled={submitting || telegram.busy} onClick={onBack}><X size={18} aria-hidden/></button>
     </header>
     {telegram.active ? <TelegramLogin login={telegram} t={t} checkout /> : <form className="order-contact-form" onSubmit={event => {
       event.preventDefault();
@@ -86,11 +89,15 @@ export function CheckoutContactForm({lang, customerId, submitting, error, onEdit
       <div className="order-contact-actions">
         <button className="order-contact-primary" type="submit" disabled={submitting}>{submitting
           ? t('Preparing order…', 'အော်ဒါ ပြင်ဆင်နေသည်…')
-          : t('Place order', 'Order တင်မယ်')}<ArrowRight size={17} aria-hidden/></button>
+          : guest ? t('Continue to Telegram', 'Telegram မှာ ဆက်ဝယ်မယ်') : t('Place order', 'Order တင်မယ်')}<ArrowRight size={17} aria-hidden/></button>
         <div className="order-contact-divider"><span>{t('or', 'ဒါမှမဟုတ်')}</span></div>
         <button ref={link} className="order-contact-secondary" type="button" disabled={submitting || telegram.enabled !== true}
-          onClick={() => void telegram.start()}><Send size={16} aria-hidden/>{t('Connect Telegram', 'Telegram နဲ့ ချိတ်မယ်')}</button>
-        {telegram.enabled === false && <p className="order-contact-link-status" role="status">{t('Telegram connection is currently unavailable.', 'Telegram ချိတ်ဆက်မှု ယာယီ မရသေးပါ။')}</p>}
+          onClick={() => void telegram.start()}><Send size={16} aria-hidden/>{guest
+            ? t('Create an account with Telegram', 'Telegram နဲ့ အကောင့်ဖွင့်မယ်')
+            : t('Connect Telegram', 'Telegram နဲ့ ချိတ်မယ်')}</button>
+        {telegram.enabled === false && <p className="order-contact-link-status" role="status">{guest
+          ? t('Telegram sign-in is currently unavailable.', 'Telegram နဲ့ အကောင့်ဝင်တာ ယာယီ မရသေးပါ။')
+          : t('Telegram connection is currently unavailable.', 'Telegram ချိတ်ဆက်မှု ယာယီ မရသေးပါ။')}</p>}
       </div>
     </form>}
   </div>;

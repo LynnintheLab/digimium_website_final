@@ -194,7 +194,7 @@ type AlertEntity = RowDataPacket & {
   createdAt?: string; name?: string; email?: string | null; telegramUsername?: string | null;
   telegramId?: string | null;
   customerId?: string | null; orderStatus?: 'pending' | 'approved' | 'rejected'; orderSnapshot?: string;
-  orderReference?: string | null; googleCheckoutContact?: string | null;
+  orderReference?: string | null; checkoutContact?: string | null;
 };
 const orderAlertSnapshot = z.object({
   lines: z.array(z.object({
@@ -232,7 +232,7 @@ function alertMessage(payload: NotificationAlertInput, dedicated: boolean, entit
       customerEmail: entity.email,
       telegramId: entity.telegramId,
       telegramUsername: entity.telegramUsername,
-      checkoutContact: entity.googleCheckoutContact ? normalizeCheckoutContact(JSON.parse(entity.googleCheckoutContact)) : null,
+      checkoutContact: entity.checkoutContact ? normalizeCheckoutContact(JSON.parse(entity.checkoutContact)) : null,
       guest: entity.customerId === null,
     });
   }
@@ -279,9 +279,9 @@ const registrationProfileQuery = `SELECT c.name, c.email, t.username AS telegram
 const orderDetailsQuery = `SELECT o.created_at AS createdAt, o.snapshot AS orderSnapshot, o.customer_id AS customerId,
   o.order_reference AS orderReference,
   CASE WHEN o.rejected_at IS NOT NULL THEN 'rejected' WHEN o.approved_at IS NOT NULL THEN 'approved' ELSE 'pending' END AS orderStatus,
-  CASE WHEN JSON_VALID(o.checkout_contact) AND EXISTS (
+  CASE WHEN JSON_VALID(o.checkout_contact) AND (o.customer_id IS NULL OR EXISTS (
     SELECT 1 FROM digimium_google_identities g WHERE g.customer_id = o.customer_id
-  ) THEN o.checkout_contact END AS googleCheckoutContact,
+  )) THEN o.checkout_contact END AS checkoutContact,
   c.name, c.email, t.telegram_id AS telegramId, t.username AS telegramUsername
   FROM digimium_orders o LEFT JOIN digimium_customers c ON c.id = o.customer_id
   LEFT JOIN digimium_telegram_identities t ON t.customer_id = c.id WHERE o.id = ?`;

@@ -37,10 +37,11 @@ const itemSchema = z.object({
 const checkoutSchema = z.object({
   requestId: z.string().uuid(), items: z.array(itemSchema).min(1).max(MAX_ORDER_LINES),
 }).strict();
-const signedInCheckoutSchema = checkoutSchema.extend({ contact: z.unknown().optional(), expectedCustomerId: z.uuid().optional() });
+const checkoutWithContactSchema = checkoutSchema.extend({ contact: z.unknown().optional() });
+const signedInCheckoutSchema = checkoutWithContactSchema.extend({ expectedCustomerId: z.uuid().optional() });
 const guestCheckoutSchema = z.union([
-  checkoutSchema.extend({ checkoutMode: z.literal('guest') }),
-  checkoutSchema.extend({ guestName: z.string().trim().min(1).max(100).refine(value => !/\p{Cc}/u.test(value)) }),
+  checkoutWithContactSchema.extend({ checkoutMode: z.literal('guest') }),
+  checkoutWithContactSchema.extend({ guestName: z.string().trim().min(1).max(100).refine(value => !/\p{Cc}/u.test(value)) }),
 ]);
 type CheckoutOwner = { customerId: string; telegramLinked: boolean; guestKey?: never; guestName?: never } |
   { customerId: null; guestKey: Buffer; guestName: string | null };
@@ -298,8 +299,11 @@ export async function submitGuestOrder(guestKey: Buffer, body: unknown, request:
   enforceCollectionLimit(body, 'items');
   const input = guestCheckoutSchema.safeParse(body);
   if (!input.success) throw new CommerceError(400, 'Check the checkout details and selected items.');
-  const guestName = 'guestName' in input.data ? input.data.guestName : null;
-  const result = await storeOrder({ customerId: null, guestKey, guestName }, input.data, request);
+  const { contact: rawContact, ...checkout } = input.data;
+  const contact = normalizeCheckoutContact(rawContact);
+  if (rawContact !== undefined && !contact) throw new CommerceError(422, 'invalid_checkout_contact');
+  const guestName = 'guestName' in checkout ? checkout.guestName : null;
+  const result = await storeOrder({ customerId: null, guestKey, guestName }, { ...checkout, contact }, request);
   return { ...result, guestName };
 }
 
@@ -312,7 +316,7 @@ async function storeOrder(owner: CheckoutOwner, input: z.infer<typeof checkoutSc
   const existing = await existingCheckout(owner, requestId, hash);
   if (existing) return existing;
   // Receipt recovery still works for orders made before checkout contact was collected.
-  if (owner.customerId && !owner.telegramLinked && !contact) throw new CommerceError(422, 'checkout_contact_required');
+  if (!contact && (!owner.customerId || !owner.telegramLinked)) throw new CommerceError(422, 'checkout_contact_required');
   if (owner.guestKey && request) await limitGuestCheckout(request, owner.guestKey);
 
   const connection = await getPool().getConnection();

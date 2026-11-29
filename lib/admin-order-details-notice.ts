@@ -42,7 +42,7 @@ export function formatAdminOrderDetailsNotice(order: OrderNoticeDetails) {
     time && 'Order time: ' + time,
     'Status: ' + statusLabels[order.status],
   ].filter(Boolean).join('\n');
-  const contact = order.guest ? null : order.checkoutContact;
+  const contact = order.checkoutContact;
   const buyer = [
     order.guest ? 'Customer: Guest' : formatAdminOrderCustomer({
       name: order.customerName,

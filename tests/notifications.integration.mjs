@@ -513,6 +513,37 @@ try {
   const guestText = (await calls()).at(-1).fields.text;
   assert.match(guestText, /\n\nCustomer: Guest\n\nGuest order fixture/);
   assert.doesNotMatch(guestText, /Fixture guest|Email:|Gmail:|Telegram: @|Telegram ID:/);
+
+  const guestCookie = cookie(await mutate('/api/customer/guest-session', 'POST', {}), 'digimium_local_guest');
+  const guestCheckout = await json(await mutate('/api/customer/orders', 'POST', {
+    checkoutMode: 'guest', requestId: randomUUID(), items: [cart.items[0]], contact: { method: 'viber-phone', value: '09 777 000 916' },
+  }, guestCookie), 201);
+  const guestNotice = (await calls()).at(-1);
+  assert.equal(guestNotice.shared, true);
+  assert.equal(guestNotice.fields.message_thread_id, 21);
+  assert.equal(guestNotice.fields.protect_content, true);
+  assert.equal(guestNotice.fields.text.split('\n')[1], 'Order ID: ' + guestCheckout.order.reference);
+  assert.equal(guestNotice.fields.text.split('\n\n')[1], 'Customer: Guest\nCheckout contact: Viber phone · 09777000916');
+  assert.doesNotMatch(guestNotice.fields.text, /Email:|Gmail:|Telegram: @|Telegram ID:/);
+  const [[guestOutbox]] = await db.execute('SELECT payload FROM digimium_notification_outbox WHERE dedupe_key = ?',
+    ['order-created:' + guestCheckout.id]);
+  const privateGuestContact = /checkoutContact|viber-phone|09777000916/;
+  assert.doesNotMatch(guestOutbox.payload, privateGuestContact);
+  assert.doesNotMatch(JSON.stringify(guestCheckout), privateGuestContact);
+
+  const guestFallback = { kind: 'order-created', dedupeKey: 'fixture:' + randomUUID(), entityId: guestCheckout.id };
+  await enqueue(notifications, guestFallback);
+  try {
+    process.env.DIGIMIUM_ADMIN_ORDERS_TELEGRAM_ORDERS_TOPIC_ID = '';
+    process.env.DIGIMIUM_ADMIN_ORDERS_TELEGRAM_REGISTRATION_TOPIC_ID = '';
+    assert.equal((await notifications.drainAdminNotificationAlerts({ dedupeKey: guestFallback.dedupeKey })).sent, 1);
+  } finally {
+    Object.assign(process.env, sharedBotEnvironment);
+  }
+  const guestFallbackNotice = (await calls()).at(-1);
+  assert.equal(guestFallbackNotice.shared, false);
+  assert.doesNotMatch(guestFallbackNotice.fields.text, /Checkout contact:|09777000916/);
+
   const { formatAdminOrderDetailsNotice } = await import('../lib/admin-order-details-notice.ts');
   const packed = formatAdminOrderDetailsNotice({ id: guestOrder.id, createdAt: '2026-11-26T18:45:35.000Z',
     status: 'rejected', lines: Array.from({ length: 30 }, () => ({

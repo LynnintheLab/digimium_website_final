@@ -93,7 +93,7 @@ export const ShopOrder = forwardRef<ShopOrderHandle, Props>(function ShopOrder({
   const [savedReceipt, setSavedReceipt] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [accountNotice, setAccountNotice] = useState<'signed-in' | 'telegram-linked' | null>(null);
-  const [contactCheckout, setContactCheckout] = useState<{ customerId: string; item?: CartItem } | null>(null);
+  const [contactCheckout, setContactCheckout] = useState<{ customerId: string | null; item?: CartItem } | null>(null);
   const authInFlight = useRef(false);
   const screenTitle = useRef<HTMLHeadingElement>(null);
   const inFlight = useRef(false);
@@ -397,6 +397,11 @@ export const ShopOrder = forwardRef<ShopOrderHandle, Props>(function ShopOrder({
         if (identity.telegramLinked) contact = undefined;
       }
       if (asGuest) {
+        if (!contact) {
+          setContactCheckout({customerId: null, item});
+          setScreen('contact');
+          return;
+        }
         const guestSession = await fetch('/api/customer/guest-session', {method: 'POST'});
         if (!guestSession.ok) throw new Error(t('We couldn’t prepare your order. Please try again.', 'အော်ဒါကို ပြင်ဆင်မရသေးပါ။ ပြန်ကြိုးစားပါ။'));
       }
@@ -406,13 +411,14 @@ export const ShopOrder = forwardRef<ShopOrderHandle, Props>(function ShopOrder({
       try { sessionStorage.setItem(key, JSON.stringify(attempt.current)); } catch { /* Retain the in-memory key for retries. */ }
       const response = await fetch('/api/customer/orders', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({items, requestId: attempt.current.requestId, ...(asGuest ? {checkoutMode: 'guest'} : {expectedCustomerId: customerId, ...(contact ? {contact} : {})})}),
+        body: JSON.stringify({items, requestId: attempt.current.requestId,
+          ...(asGuest ? {checkoutMode: 'guest'} : {expectedCustomerId: customerId}), ...(contact ? {contact} : {})}),
       });
       if (response.status === 401) {
-        setContactCheckout(null);
         if (asGuest) {
           setOrderError(t('Please try again to continue without an account.', 'အကောင့်မရှိဘဲ ဆက်ဝယ်ရန် ပြန်ကြိုးစားပါ။'));
         } else {
+          setContactCheckout(null);
           setSessionState({status: 'signed-out', customerId: null});
           setScreen(item ? 'product' : 'auth');
           if (item) setOrderError(t('Your account changed. Review your order again.', 'အကောင့် ပြောင်းသွားပါတယ်။ အော်ဒါကို ပြန်စစ်ပါ။'));
@@ -426,7 +432,7 @@ export const ShopOrder = forwardRef<ShopOrderHandle, Props>(function ShopOrder({
         setOrderError(t('Your account changed. Review your order again.', 'အကောင့် ပြောင်းသွားပါတယ်။ အော်ဒါကို ပြန်စစ်ပါ။'));
         return;
       }
-      if (response.status === 422 && customerId && (data.error === 'checkout_contact_required' || data.error === 'invalid_checkout_contact')) {
+      if (response.status === 422 && (asGuest || customerId) && (data.error === 'checkout_contact_required' || data.error === 'invalid_checkout_contact')) {
         setContactCheckout({customerId, item});
         setScreen('contact');
         if (data.error === 'invalid_checkout_contact') setOrderError(t('Check your contact details and try again.', 'ဆက်သွယ်ရန် အချက်အလက်ကို စစ်ပြီး ပြန်ကြိုးစားပါ။'));
@@ -506,17 +512,19 @@ export const ShopOrder = forwardRef<ShopOrderHandle, Props>(function ShopOrder({
       onCancel={event => { event.preventDefault(); closeOrder(); }}
       onClick={event => { if (event.target === event.currentTarget) closeOrder(); }}>
       <div className="order-surface">
-        {screen === 'contact' && contactCheckout ? <CheckoutContactForm key={contactCheckout.customerId} lang={lang} customerId={contactCheckout.customerId} submitting={submitting} error={orderError}
-          onEdit={() => setOrderError('')} onBack={closeOrder} onSubmit={contact => void placeOrder({contact, item: contactCheckout.item})}
+        {screen === 'contact' && contactCheckout ? <CheckoutContactForm key={contactCheckout.customerId ?? 'guest'} lang={lang} customerId={contactCheckout.customerId} submitting={submitting} error={orderError}
+          onEdit={() => setOrderError('')} onBack={closeOrder} onSubmit={contact => void placeOrder({
+            mode: contactCheckout.customerId === null ? 'guest' : 'account', contact, item: contactCheckout.item,
+          })}
           onLinkBusyChange={busy => { authInFlight.current = busy; }}
-          onLinked={customer => {
+          onTelegramReady={customer => {
             const identity = signedInSession(customer);
             setContactCheckout(null);
             setScreen(contactCheckout.item ? 'product' : 'cart');
-            if (identity.customerId !== contactCheckout.customerId || !identity.telegramLinked) return;
+            if ((contactCheckout.customerId !== null && identity.customerId !== contactCheckout.customerId) || !identity.telegramLinked) return;
             setOrderError('');
             setSessionState(identity);
-            setAccountNotice('telegram-linked');
+            setAccountNotice(contactCheckout.customerId === null ? 'signed-in' : 'telegram-linked');
             window.dispatchEvent(new Event('digimium-account-changed'));
           }} /> : <header className="order-heading">
           {screen === 'product' && hideShortDescriptions && product && <Logo product={product}/>}
@@ -553,6 +561,7 @@ export const ShopOrder = forwardRef<ShopOrderHandle, Props>(function ShopOrder({
           </div>
           <footer className="order-footer">
             {orderError && <p className="order-checkout-note" role="alert">{orderError}</p>}
+            {accountNotice === 'signed-in' && sessionState.status === 'signed-in' && <p className="order-account-notice" role="status">{t('You’re signed in.', 'အကောင့်ဝင်ပြီးပါပြီ။')}</p>}
             {accountNotice === 'telegram-linked' && sessionState.status === 'signed-in' && sessionState.telegramLinked && <p className="order-account-notice" role="status">{t('Telegram connected.', 'Telegram ချိတ်ဆက်ပြီးပါပြီ။')}</p>}
             <div className="order-actions"><button type="button" disabled={!ready || !selected || submitting} className="order-action order-secondary" onClick={add}>
               <ShoppingBag size={16}/>{t('Add to cart', 'ဈေးခြင်းထဲ ထည့်မယ်')}</button>{checkoutControl}</div>
@@ -599,7 +608,7 @@ export const ShopOrder = forwardRef<ShopOrderHandle, Props>(function ShopOrder({
             <Suspense fallback={<p role="status">{t('Loading account…', 'အကောင့် ဖွင့်နေသည်…')}</p>}>
               <CheckoutAuth lang={lang} onBusyChange={busy => { authInFlight.current = busy; setAuthBusy(busy); }}
                 onSuccess={customer => { authInFlight.current = false; setAuthBusy(false); setOrderError(''); setSessionState(signedInSession(customer)); setAccountNotice('signed-in'); setScreen('cart'); }}
-                onGuest={() => { setScreen('cart'); void placeOrder({mode: 'guest'}); }} />
+                onGuest={() => void placeOrder({mode: 'guest'})} />
             </Suspense>
           </div>
           <footer className="order-footer order-auth-footer"><button type="button" className="order-auth-back" disabled={authBusy} onClick={() => { setSessionState({status: 'checking', customerId: null}); setScreen('cart'); }}>{t('Back to cart', 'ဈေးခြင်းသို့ ပြန်ရန်')}</button></footer>

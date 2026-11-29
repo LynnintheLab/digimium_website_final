@@ -402,7 +402,8 @@ try {
   assert.deepEqual(await json(guestAgain), { guest: true });
   assert.equal((await get(customerOrders, guestCookie)).status, 401);
   assert.equal((await json(await get(customerSession, guestCookie))).customer, null);
-  const guestBody = { requestId: randomUUID(), items: [custom], guestName: '  ဒေါ်မြ  ' };
+  const namedGuest = { requestId: randomUUID(), items: [custom], guestName: '  ဒေါ်မြ  ' };
+  const guestBody = { ...namedGuest, contact: { method: 'telegram-username', value: ' guest_fixture ' } };
   assert.equal((await submit(guestBody, '')).status, 401);
   const changedToken = guestCookie.slice(0, -2) + (guestCookie.at(-2) === 'a' ? 'b' : 'a') + guestCookie.at(-1);
   assert.equal((await submit(guestBody, changedToken)).status, 401);
@@ -411,33 +412,44 @@ try {
     'Guest checkout rejects oversized arrays before parsing or storing an order');
   assert.equal((await submit({ items: [custom], requestId: randomUUID() }, guestCookie)).status, 401,
     'A returning guest is offered the name form instead of an invalid-order error');
-  const signedInDuringGuestForm = await json(await submitWithContact({ ...guestBody, requestId: randomUUID() }, bob.cookie), 201);
+  const signedInDuringGuestForm = await json(await submitWithContact({ ...namedGuest, requestId: randomUUID() }, bob.cookie), 201);
   assert.deepEqual(signedInDuringGuestForm.customer, { name: second.name, email: second.email },
     'The verified account wins when another tab signs in while the guest form is open');
   for (const guestName of ['', '  ', 'x'.repeat(101), 'First\nSecond', 12, null]) {
     assert.equal((await submit({ ...guestBody, guestName }, guestCookie)).status, 400);
   }
   assert.equal((await submit({ ...guestBody, customerId: alice.id }, guestCookie)).status, 400);
+  assert.deepEqual(await json(await submit(namedGuest, guestCookie), 422), { error: 'checkout_contact_required' });
   const direct = { items: [custom], requestId: randomUUID(), checkoutMode: 'guest' };
   const bothCookies = bob.cookie + '; ' + guestCookie;
   assert.equal((await submit(direct, bob.cookie)).status, 401, 'Telegram-only checkout needs its own guest cookie');
   for (const malformed of [{ ...direct, checkoutMode: 'unknown' }, { ...direct, guestName: 'Unexpected' }, { ...direct, customerId: bob.id },
-    { ...direct, contact: fixtureContact }]) {
+    { ...direct, expectedCustomerId: bob.id }]) {
     assert.equal((await submit(malformed, bothCookies)).status, 400);
   }
-  const directCheckout = await json(await submit(direct, bothCookies), 201);
+  assert.deepEqual(await json(await submit(direct, guestCookie), 422), { error: 'checkout_contact_required' });
+  for (const contact of [null, { method: 'telegram-username', value: '@bad!' }, { method: 'viber-phone', value: '12' }]) {
+    assert.deepEqual(await json(await submit({ ...direct, contact }, guestCookie), 422), { error: 'invalid_checkout_contact' });
+  }
+  const guestPhone = { method: 'telegram-phone', value: '+၉၅ (၉) ၇၇၇-၀၀၀-၉၁၂' };
+  const directCheckout = await json(await submit({ ...direct, contact: guestPhone }, bothCookies), 201);
   assert.equal(directCheckout.customerId, null, 'Direct guest receipts never bind to a signed-in account');
   assert.deepEqual(directCheckout.customer, { name: null, email: null, guest: true });
+  assert.doesNotMatch(JSON.stringify(directCheckout), /checkoutContact|telegram-phone|959777000912/);
   assert.deepEqual(await json(await submit(direct, guestCookie)), directCheckout, 'Signing out between guest attempts replays the same order');
   assert.equal((await submit({ ...guestBody, requestId: direct.requestId }, guestCookie)).status, 409,
     'A previously stored anonymous order cannot gain a nickname through a retry');
   const directRow = (await json(await get(adminCommerce, owner))).orders.find(row => row.id === directCheckout.id);
   assert.equal(directRow.customerId, null);
   assert.equal(directRow.guestName, undefined);
-  assert.equal(directRow.checkoutContact, undefined);
+  assert.deepEqual(directRow.checkoutContact, { method: 'telegram-phone', value: '+959777000912' });
   assert.ok(!(await json(await get(customerOrders, bob.cookie))).orders.some(order => order.id === directCheckout.id));
-  const signedOutDirect = await json(await submit({ ...direct, requestId: randomUUID() }, guestCookie), 201);
+  const legacyGuestAttempt = { ...direct, requestId: randomUUID() };
+  const signedOutDirect = await json(await submit({ ...legacyGuestAttempt, contact: guestPhone }, guestCookie), 201);
   assert.deepEqual(signedOutDirect.customer, directCheckout.customer);
+  await db.execute('UPDATE digimium_orders SET checkout_contact = NULL WHERE id = ?', [signedOutDirect.id]);
+  assert.deepEqual(await json(await submit(legacyGuestAttempt, guestCookie)), signedOutDirect,
+    'An existing guest order without stored contact still supports receipt recovery');
   const guestResponses = await Promise.all([submit(guestBody, guestCookie), submit(guestBody, guestCookie)]);
   assert.deepEqual(guestResponses.map(response => response.status).sort(), [200, 201]);
   const guestResults = await Promise.all(guestResponses.map(response => json(response, response.status)));
@@ -455,6 +467,7 @@ try {
   assert.equal(guestOrder.reference, guestCheckout.order.reference);
   assert.equal(guestOrder.customerId, null);
   assert.equal(guestOrder.guestName, 'ဒေါ်မြ');
+  assert.deepEqual(guestOrder.checkoutContact, { method: 'telegram-username', value: '@guest_fixture' });
   assert.ok(!JSON.stringify(guestAdmin).includes('guest_key'));
   assert.ok(!(await json(await get(customerOrders, activeCookie))).orders.some(order => order.id === guestCheckout.id));
   const anotherGuestCookie = cookie(await mutate(guestSession, 'POST', {}), 'digimium_local_guest');
@@ -815,7 +828,8 @@ try {
   const noteOverview = (await json(await get(customerOrders + '?view=overview', activeCookie))).orders;
   assert.ok(noteOverview.every(order => !Object.hasOwn(order, 'customerNote')), 'Brief account projections never return decision notes');
 
-  const guestDecisionCheckout = await json(await submit({ checkoutMode: 'guest', requestId: randomUUID(), items: [custom] }, anotherGuestCookie), 201);
+  const guestDecisionCheckout = await json(await submit({ checkoutMode: 'guest', requestId: randomUUID(), items: [custom],
+    contact: { method: 'viber-phone', value: '09777000914' } }, anotherGuestCookie), 201);
   const guestDecision = await readAdminOrder(guestDecisionCheckout.id);
   const guestRejection = (await json(await patchOrder(guestDecision.id, { action: 'reject', revision: guestDecision.revision, customerNote: 'Guest admin-only notice' }))).order;
   assert.equal(guestRejection.customerId, null); assert.equal(guestRejection.status, 'rejected');
